@@ -1,0 +1,55 @@
+"""Rehearsal ledger: verifiable archive + refund cabinet for appointment markets."""
+
+from .archive import Archive, ArchiveError, verify_interval, verify_proof
+from .coverage import Coverage, CoverageError, assemble_coverage
+from .model import (
+    CANCEL,
+    HOLD,
+    NON_REVERSIBLE,
+    PAID,
+    PENDING,
+    REFUND,
+    REVERSIBLE,
+    SALE,
+    VOID,
+    BatchHeader,
+    Decision,
+    InclusionProof,
+    IntervalProof,
+    PaymentReceipt,
+    Receipt,
+    RefundAccount,
+    make_receipt,
+    replace_receipt,
+)
+from .refund import RefundError, decide
+
+__all__ = [
+    "Archive",
+    "ArchiveError",
+    "verify_proof",
+    "verify_interval",
+    "Coverage",
+    "CoverageError",
+    "assemble_coverage",
+    "decide",
+    "RefundError",
+    "make_receipt",
+    "replace_receipt",
+    "Receipt",
+    "BatchHeader",
+    "InclusionProof",
+    "IntervalProof",
+    "RefundAccount",
+    "PaymentReceipt",
+    "Decision",
+    "SALE",
+    "CANCEL",
+    "VOID",
+    "REVERSIBLE",
+    "NON_REVERSIBLE",
+    "REFUND",
+    "HOLD",
+    "PAID",
+    "PENDING",
+]

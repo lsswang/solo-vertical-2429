@@ -8,8 +8,10 @@
 ## 快速开始
 
 ```bash
-python3 acceptance.py                       # 13 个场景、42 项检查，端到端
-python3 -m unittest discover -s tests -v    # 18 个单元测试
+python3 acceptance.py                       # 13 个场景、46 项检查，端到端
+python3 afternoon.py                        # 午后演练，两条约定各 47 项检查
+python3 -m unittest discover -s tests -v    # 28 个单元测试
+python3 -m unittest known_issues.closed_order_readback -v   # 随仓闭单回查回归
 ```
 
 ## 核心模型
@@ -24,6 +26,8 @@ python3 -m unittest discover -s tests -v    # 18 个单元测试
 | 退款柜 | `refund.decide` | 出具判定：退款 / 留账 / 待定 / 已退。 |
 | 退款账户 | `model.RefundAccount` | 付款人、可撤销类别、已退金额、支付回执。 |
 | 柜员 | `orchestrate.Teller` | 持有可信根，接受工单号查询，跨批组装覆盖，换班交接。 |
+| 指数台 | `index_station.IndexStation` | 按已收/待实收/退出分类样本，发布带版本、样本范围、生效区间的参考价。 |
+| 撮合盘 | `matching_board.MatchingBoard` | 买方最高价、卖方现有份额、纸面成交；按当时有效参考价成交并扣减份额。 |
 
 ## 判定规则（`refund.decide`）
 
@@ -76,7 +80,41 @@ rehearsal_ledger/
   archive.py     归档点、版本化承诺、出证、withhold
   coverage.py    逐位合并的可验证覆盖、断档计算
   refund.py      退款判定与真退款回执
-  orchestrate.py 批/班次编排、场景构造、换班
-acceptance.py    端到端验收（42 项）
-tests/           单元测试（18 项）
+  orchestrate.py 批/班次编排、场景构造、换班、已结工单按原号回查
+  index_station.py  指数台：样本分类、版本化参考价、更新窗、两种基准约定
+  matching_board.py 撮合盘：买方限价、卖方份额、纸面成交与按成交号复查
+acceptance.py    端到端验收（46 项）
+afternoon.py     午后演练：两条约定各自跑通并核两次订单与成交价（47 项）
+tests/           单元测试（28 项）
+known_issues/    随仓闭单回查回归（换班后按原号读回已结工单）
 ```
+
+## 指数台与撮合盘
+
+指数台的样本分三类，只有前两类计入参考价：
+
+| 类别 | 含义 | 计入 |
+|------|------|------|
+| `received`（已收） | 合法生效的**原收入确认**，服务确已完成 | 是 |
+| `pending_actual`（待实收） | 已实际挂牌、尚未履约的报名价 | 是 |
+| `exited`（退出） | 押金已退/挂牌撤回 | 否 |
+
+**退款回条只作退出凭据**：`settle_refund` 只把既有样本翻成 `exited`，从不新建
+`received` 样本——次日收到的退款凭据不会被误当新的实收。每次 `commit` 产出不可变的
+`ReferencePrice`，携带版本、样本范围（`sample_ids`/`sample_snapshot`）与生效区间；
+`effective_reference(when)` 给出该时刻生效的版本。迟来材料的更新窗口由
+`open_update_window`/`close_update_window` 控制，窗外拒绝改动当日参考价。
+
+撮合盘把**买方最高价**、**卖方现有服务份额**、**已成交纸面单**分开管理。成交价取
+`effective_reference` 的参考价本身（不是订单限价）；买方按书面队列序（`seq`）成交，
+限价不足以覆盖参考价的买方跳过，轮到下一位可成交者。每笔成交冻结当时的参考价版本与
+样本快照，事后 `query_trade(trade_id)` / `samples_used_by_trade(trade_id)` 可复查；
+`sell` 份额可单独 `cancel_sell`，不影响成交凭据。
+
+两种约定（`afternoon.py` 各跑一遍）：
+
+- `NEW_PERIOD`（B 路）：退款在更新窗内结算 → 开新指数期 → 下一次清盘按更新价成交。
+- `FREEZE`（A 路）：日初统一基准维持到收市，另示次日修订 → 次日清盘采用更新价。
+
+`afternoon.py` 同时演示晨报甲已签单不可重开、便宜样本退款前价位落在乙限价内、退款
+生效后新指数价高于乙限价由丙（排在乙之后）按当时有效价买入，以及按成交号复查所用样本。

@@ -47,6 +47,10 @@ class Teller:
         self._trusted: Dict[str, Dict[int, object]] = {}
         self._sync_index: Dict[Tuple[str, str], str] = {}  # (store, wo) -> claim
         self._open_requests: Dict[str, Decision] = {}
+        # A readback index of *settled* answers, so a closed work order can
+        # still be looked up by its original number after a shift change and
+        # replayed with the original signed result (never reopened).
+        self._answered: Dict[str, Decision] = {}
 
     # -- trust root ------------------------------------------------------
 
@@ -113,9 +117,29 @@ class Teller:
             self._open_requests[account.workorder] = decision
         else:
             self._open_requests.pop(account.workorder, None)
+            # Keep the settled answer (with its signed payment receipt) so a
+            # later shift can read the closed work order back by its number.
+            self._answered[account.workorder] = decision
         return decision
 
     def pending(self, workorder: str) -> Optional[Decision]:
+        return self._open_requests.get(workorder)
+
+    def readback(self, workorder: str) -> Optional[Decision]:
+        """Look up an already-settled work order by its original number.
+
+        Returns the stored decision (including the original payment receipt)
+        without re-deriving or reopening it.  Open requests are not settled, so
+        they are not returned here -- use :meth:`pending` for those.
+        """
+        return self._answered.get(workorder)
+
+    def answer_after_close(self, workorder: str) -> Optional[Decision]:
+        """At/after closing, report a request: its original result if settled,
+        otherwise the still-open (pending) decision."""
+        settled = self._answered.get(workorder)
+        if settled is not None:
+            return settled
         return self._open_requests.get(workorder)
 
 
@@ -193,8 +217,12 @@ def add_backfill_batch(a: Archive, receipts, when: str, batch_id: str = None) ->
 
 
 def answer_after_close(teller: Teller, workorder: str) -> Optional[Decision]:
-    """At closing time, report whether a request is still pending."""
-    return teller.pending(workorder)
+    """At closing time, report a request by its original number.
+
+    A settled order returns its original signed result; an unresolved one
+    returns the still-pending decision (queryable later).
+    """
+    return teller.answer_after_close(workorder)
 
 
 def handover(old: Teller) -> Teller:
@@ -208,5 +236,6 @@ def handover(old: Teller) -> Teller:
     new._trusted = {b: dict(v) for b, v in old._trusted.items()}
     new._sync_index = dict(old._sync_index)
     new._open_requests = dict(old._open_requests)
+    new._answered = dict(old._answered)
     return new
 
